@@ -11,6 +11,7 @@ import {
   VOICE_KEY_RETIRE_AFTER_MS,
   keysToRetire,
 } from './voice_signing_key'
+import { findPushCredentialSid } from './push_credential'
 
 describe('outbound voice', () => {
   it('makes a Twilio-safe identity from a member id', () => {
@@ -101,5 +102,16 @@ describe('outbound voice', () => {
         'SK_current',
       ),
     ).toEqual(['SK_old'])
+  })
+
+  it('finds the push credential Terraform made, by its name', () => {
+    const credentials = [
+      { sid: 'CR_chat', friendlyName: 'Some chat app' },
+      { sid: 'CR_android', friendlyName: 'Skedyul app (Android)' },
+      { sid: 'CR_ios', friendlyName: 'Skedyul app (iOS)' },
+    ]
+    expect(findPushCredentialSid(credentials, 'android')).toBe('CR_android')
+    expect(findPushCredentialSid(credentials, 'ios')).toBe('CR_ios')
+    expect(findPushCredentialSid(credentials.slice(0, 1), 'ios')).toBeNull()
   })
 })

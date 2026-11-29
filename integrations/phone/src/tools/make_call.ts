@@ -8,6 +8,7 @@ import skedyul, {
 import type { ToolDefinition } from 'skedyul'
 import twilio from 'twilio'
 import { createTwilioClient, withTwilioAuth } from '../lib/twilio_client'
+import { getPushCredentialSid } from '../lib/push_credential'
 import { getVoiceSigningKey } from '../lib/voice_signing_key'
 import {
   LISTEN_TOKEN_TTL_SECONDS,
@@ -169,10 +170,11 @@ export const makeCallRegistry: ToolDefinition<MakeCallInput, MakeCallOutput> = {
       // A device being rung: a longer-lived token that may receive, tied to
       // the push credential that can wake that kind of device.
       if (intent === 'listen') {
-        const pushCredentialSid =
-          input.device === 'android'
-            ? context.env.TWILIO_PUSH_CREDENTIAL_SID_ANDROID
-            : context.env.TWILIO_PUSH_CREDENTIAL_SID_IOS
+        const pushCredentialSid = await getPushCredentialSid(
+          client,
+          context.env,
+          input.device === 'android' ? 'android' : 'ios',
+        )
         if (!pushCredentialSid) {
           return createValidationError(
             'Incoming calls are not set up for this kind of phone yet: the app needs a Twilio push credential',

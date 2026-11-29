@@ -48,7 +48,7 @@ export default defineEnv({
     required: false,
     visibility: 'visible',
     description:
-      'A Twilio Push Credential made from the Skedyul iOS app\'s Apple VoIP key. Needed for incoming calls to ring iPhones.',
+      'Optional. The Twilio push credential that wakes iPhones for incoming calls. Without it, the one named "Skedyul app (iOS)" is used (made by the platform\'s Terraform).',
     placeholder: 'CRxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
   },
   TWILIO_PUSH_CREDENTIAL_SID_ANDROID: {
@@ -57,7 +57,7 @@ export default defineEnv({
     required: false,
     visibility: 'visible',
     description:
-      'A Twilio Push Credential made from the Skedyul Android app\'s Firebase key. Needed for incoming calls to ring Android phones.',
+      'Optional. The Twilio push credential that wakes Android phones for incoming calls. Without it, the one named "Skedyul app (Android)" is used (made by the platform\'s Terraform).',
     placeholder: 'CRxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
   },
   TWILIO_CALL_FORWARD_USERNAME: {
