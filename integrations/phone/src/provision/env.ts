@@ -25,6 +25,41 @@ export default defineEnv({
     description: 'Your Twilio Auth Token from the Twilio Console',
     placeholder: 'Your auth token',
   },
+  TWILIO_API_KEY_SID: {
+    label: 'Twilio API Key SID',
+    scope: 'provision',
+    required: false,
+    visibility: 'encrypted',
+    description:
+      'Optional. A Twilio API key (Console → Account → API keys) to sign the short-lived tokens the Skedyul app connects with. Without one the app creates and rotates its own.',
+    placeholder: 'SKxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+  },
+  TWILIO_API_KEY_SECRET: {
+    label: 'Twilio API Key Secret',
+    scope: 'provision',
+    required: false,
+    visibility: 'encrypted',
+    description: 'The secret shown once when the API key above was created',
+    placeholder: 'Your API key secret',
+  },
+  TWILIO_PUSH_CREDENTIAL_SID_IOS: {
+    label: 'Twilio Push Credential SID (iOS)',
+    scope: 'provision',
+    required: false,
+    visibility: 'visible',
+    description:
+      'Optional. The Twilio push credential that wakes iPhones for incoming calls. Without it, the one named "Skedyul app (iOS)" is used (made by the platform\'s Terraform).',
+    placeholder: 'CRxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+  },
+  TWILIO_PUSH_CREDENTIAL_SID_ANDROID: {
+    label: 'Twilio Push Credential SID (Android)',
+    scope: 'provision',
+    required: false,
+    visibility: 'visible',
+    description:
+      'Optional. The Twilio push credential that wakes Android phones for incoming calls. Without it, the one named "Skedyul app (Android)" is used (made by the platform\'s Terraform).',
+    placeholder: 'CRxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',
+  },
   TWILIO_CALL_FORWARD_USERNAME: {
     label: 'Call Forward Username',
     scope: 'provision',
