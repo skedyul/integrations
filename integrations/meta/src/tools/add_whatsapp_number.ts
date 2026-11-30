@@ -15,6 +15,7 @@ import {
   createNotFoundError,
   createMetaError,
 } from '../lib/response'
+import { syncMetaChannelSetup } from '../lib/channel_setup'
 
 /**
  * Input schema for the add_whatsapp_number form submit handler.
@@ -22,7 +23,9 @@ import {
  */
 const AddWhatsAppNumberInputSchema = z.object({
   /** Meta phone number ID (from registered_wa_numbers) */
-  phone_number_id: z.string().describe('Meta phone number ID'),
+  phone_number_id: z.string().optional().describe('Meta phone number ID'),
+  /** The asset id, as Settings → Communication passes it. */
+  id: z.string().optional().describe('Same as the id above; the Communication page passes it as `id`'),
   /** Optional friendly name for the phone number */
   name: z.string().optional().describe('Friendly name for the phone number'),
 })
@@ -62,7 +65,13 @@ export const addWhatsAppNumberRegistry: ToolDefinition<
       return createValidationError('This tool can only be called in a runtime context')
     }
 
-    const { phone_number_id, name } = input
+    const phone_number_id = input.phone_number_id || input.id
+    const { name } = input
+    // Run from Settings → Communication: stay there instead of redirecting.
+    const fromCommunication = !input.phone_number_id && !!input.id
+    if (!phone_number_id) {
+      return createValidationError('Missing required field: phone_number_id')
+    }
     const { appInstallationId, env } = context
 
     // Validate phone_number_id is provided
@@ -219,6 +228,8 @@ export const addWhatsAppNumberRegistry: ToolDefinition<
       // The user can create the channel later in settings
     }
 
+    await syncMetaChannelSetup(context.env)
+
     return createSuccessResponse(
       {
         status: 'success',
@@ -228,9 +239,7 @@ export const addWhatsAppNumberRegistry: ToolDefinition<
       },
       {
         billing: { credits: 1 },
-        effect: {
-          redirect: `/whatsapp-numbers/${phoneNumberInstance.id}/overview`,
-        },
+        ...(fromCommunication ? {} : { effect: { redirect: `/whatsapp-numbers/${phoneNumberInstance.id}/overview` } }),
       },
     )
   },
