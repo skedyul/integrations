@@ -113,3 +113,25 @@ describe('fetchMailgunAttachment', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('readMailgunHeaders', () => {
+  it('prefers route fields and falls back to message-headers', () => {
+    const { readMailgunHeaders } = jest.requireActual('../mailgun') as typeof import('../mailgun')
+    expect(
+      readMailgunHeaders({
+        To: 'hello@acme.skedyul.app',
+        'Message-Id': '<m@x>',
+        'message-headers': JSON.stringify([
+          ['Cc', 'alex@example.com'],
+          ['References', '<root@x> <m0@x>'],
+          ['To', 'ignored@x'],
+        ]),
+      }),
+    ).toEqual({
+      To: 'hello@acme.skedyul.app',
+      Cc: 'alex@example.com',
+      'Message-Id': '<m@x>',
+      References: '<root@x> <m0@x>',
+    })
+  })
+})

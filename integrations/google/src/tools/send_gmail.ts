@@ -44,6 +44,12 @@ export const SendGmailInputSchema = MessageSendInputSchema.extend({
 })
 
 export type SendGmailInput = z.infer<typeof SendGmailInputSchema>
+
+/** The SDK's send output plus the Gmail thread, so the platform's thread learns it. */
+export const SendGmailOutputSchema = MessageSendOutputSchema.extend({
+  conversationId: z.string().optional(),
+})
+type SendGmailOutput = MessageSendOutput & { conversationId?: string }
 type SendEnvelope = z.infer<typeof SendEnvelopeSchema>
 
 const MAX_SUBJECT_FROM_BODY = 78
@@ -134,14 +140,14 @@ function statusOf(error: unknown): number | undefined {
   return typeof status === 'number' ? status : undefined
 }
 
-export const sendGmailRegistry: ToolDefinition<SendGmailInput, MessageSendOutput> = {
+export const sendGmailRegistry: ToolDefinition<SendGmailInput, SendGmailOutput> = {
   name: 'send_gmail',
   label: 'Send Gmail',
   ui: { title: 'Sent email', activeTitle: 'Sending email' },
   description:
     'Send an email from the connected Gmail mailbox. Uses the envelope (to, cc, bcc, subject, reply headers) on email-style threads, else the 1:1 recipient. Replies stay in the Gmail thread.',
   inputSchema: SendGmailInputSchema,
-  outputSchema: MessageSendOutputSchema,
+  outputSchema: SendGmailOutputSchema,
   handler: async (input, context) => {
     if (!isRuntimeContext(context)) {
       return createValidationError('send_gmail can only be called in a runtime context')
@@ -190,7 +196,11 @@ export const sendGmailRegistry: ToolDefinition<SendGmailInput, MessageSendOutput
         cc: resolved.cc.length,
         bcc: resolved.bcc.length,
       })
-      return createSuccessResponse({ status: 'sent' as const, remoteId })
+      return createSuccessResponse({
+        status: 'sent' as const,
+        remoteId,
+        ...(sent.data.threadId ? { conversationId: sent.data.threadId } : {}),
+      })
     } catch (error) {
       context.log.error('[send_gmail] Failed', {
         error: error instanceof Error ? error.message : String(error),

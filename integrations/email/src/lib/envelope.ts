@@ -16,6 +16,7 @@ export const SendEnvelopeSchema = z
     to: z.array(EnvelopeAddressSchema).optional(),
     cc: z.array(EnvelopeAddressSchema).optional(),
     bcc: z.array(EnvelopeAddressSchema).optional(),
+    conversationId: z.string().optional(),
     messageId: z.string().optional(),
     inReplyTo: z.string().optional(),
     references: z.array(z.string()).optional(),
@@ -79,5 +80,125 @@ export function resolveEnvelopeSend(input: {
     bcc: addressList(envelope?.bcc),
     subject,
     headers,
+  }
+}
+
+// ── Incoming mail ────────────────────────────────────────────────────────
+
+export type EnvelopeAddress = { address: string; name?: string }
+
+/** `envelope` on receiveMessage: who a message is between, and its reply chain. */
+export type ReceiveEnvelope = {
+  conversationId: string
+  subject?: string
+  from: EnvelopeAddress
+  to: EnvelopeAddress[]
+  cc: EnvelopeAddress[]
+  messageId?: string
+  inReplyTo?: string
+  references?: string[]
+  direction: 'inbound'
+}
+
+/** `<id@host>`, whatever spacing or brackets it came with. */
+export function normalizeMessageId(value: string | null | undefined): string | undefined {
+  const raw = (value ?? '').trim().replace(/^<+|>+$/g, '').trim()
+  return raw && !/\s/.test(raw) ? `<${raw}>` : undefined
+}
+
+/** Message-IDs in a References / In-Reply-To header, oldest first. */
+export function parseMessageIdList(value: string | null | undefined): string[] {
+  const found = (value ?? '').match(/<[^<>\s]+>/g)
+  if (found) return found.map((id) => normalizeMessageId(id)).filter((id): id is string => !!id)
+  return (value ?? '')
+    .split(/\s+/)
+    .map((id) => normalizeMessageId(id))
+    .filter((id): id is string => !!id)
+}
+
+/**
+ * The conversation an email belongs to: the first message of its reply
+ * chain (References, else In-Reply-To), else the email itself. A reply and
+ * the email it answers end up with the same id.
+ */
+export function conversationIdFor(input: {
+  references?: string[] | null
+  inReplyTo?: string | null
+  messageId?: string | null
+}): string | undefined {
+  return (
+    normalizeMessageId(input.references?.[0]) ??
+    normalizeMessageId(input.inReplyTo) ??
+    normalizeMessageId(input.messageId)
+  )
+}
+
+/** Split an address header on commas that are not inside quotes or brackets. */
+function splitAddressHeader(value: string): string[] {
+  const parts: string[] = []
+  let current = ''
+  let quoted = false
+  let angle = 0
+  for (const ch of value) {
+    if (ch === '"') quoted = !quoted
+    else if (!quoted && ch === '<') angle++
+    else if (!quoted && ch === '>') angle = Math.max(0, angle - 1)
+    if (ch === ',' && !quoted && angle === 0) {
+      parts.push(current)
+      current = ''
+    } else {
+      current += ch
+    }
+  }
+  parts.push(current)
+  return parts.map((p) => p.trim()).filter(Boolean)
+}
+
+/** `"Ann Lee" <ann@example.com>, bob@example.com` → addresses. */
+export function parseAddressHeader(value: string | null | undefined): EnvelopeAddress[] {
+  const out: EnvelopeAddress[] = []
+  const seen = new Set<string>()
+  for (const part of splitAddressHeader(value ?? '')) {
+    const bracket = part.match(/^(.*)<([^<>]+)>\s*$/)
+    const address = (bracket ? bracket[2] : part).trim().toLowerCase()
+    if (!isAddress(address) || seen.has(address)) continue
+    seen.add(address)
+    const name = bracket ? bracket[1].trim().replace(/^"|"$/g, '').trim() : ''
+    out.push(name ? { address, name } : { address })
+  }
+  return out
+}
+
+/**
+ * The envelope for an email that came in: its people and reply chain. Null
+ * when the sender's address can't be read.
+ */
+export function toReceiveEnvelope(input: {
+  from: string
+  to?: string | null
+  cc?: string | null
+  subject?: string | null
+  messageId?: string | null
+  inReplyTo?: string | null
+  references?: string | null
+}): ReceiveEnvelope | null {
+  const from = parseAddressHeader(input.from)[0]
+  if (!from) return null
+  const references = parseMessageIdList(input.references)
+  const inReplyTo = parseMessageIdList(input.inReplyTo)[0]
+  const messageId = normalizeMessageId(input.messageId)
+  const conversationId = conversationIdFor({ references, inReplyTo, messageId })
+  if (!conversationId) return null
+  const subject = headerValue(input.subject ?? '')
+  return {
+    conversationId,
+    ...(subject ? { subject } : {}),
+    from,
+    to: parseAddressHeader(input.to),
+    cc: parseAddressHeader(input.cc),
+    ...(messageId ? { messageId } : {}),
+    ...(inReplyTo ? { inReplyTo } : {}),
+    ...(references.length > 0 ? { references } : {}),
+    direction: 'inbound',
   }
 }
