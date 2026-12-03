@@ -3,7 +3,8 @@ import {
   buildOAuthRedirectUri,
   type GoogleInstallEnv,
 } from './google_install_env'
-import { getDefaultOAuthScopes } from '../services/scopes'
+import { getOAuthScopesForServices, parseEnabledServices } from '../services/scopes'
+import type { GoogleService } from '../services/types'
 
 const GOOGLE_APP_HANDLE = 'google'
 
@@ -22,7 +23,12 @@ export function buildGoogleInstallOAuthUrl(options: {
   appVersionHandle?: string
   appInstallationId: string
   workplace: { id: string; subdomain: string }
+  /** Services to authorize. Default: the ones already enabled, so a reconnect keeps them. */
+  services?: GoogleService[]
 }): string {
+  const services = [
+    ...new Set(options.services ?? parseEnabledServices(options.env.GOOGLE_ENABLED_SERVICES)),
+  ]
   const appHandle = options.appHandle || GOOGLE_APP_HANDLE
   const appVersionHandle = options.appVersionHandle || inferGoogleVersionHandle(options.env)
   const oauthConfig = requireGoogleOAuthConfig(options.env)
@@ -35,6 +41,7 @@ export function buildGoogleInstallOAuthUrl(options: {
         handle: appHandle,
         versionHandle: appVersionHandle,
       },
+      services,
     }),
   ).toString('base64')
 
@@ -44,6 +51,6 @@ export function buildGoogleInstallOAuthUrl(options: {
       redirectUri,
     },
     state,
-    scopes: getDefaultOAuthScopes(),
+    scopes: getOAuthScopesForServices(services),
   })
 }
