@@ -13,6 +13,8 @@ export interface GoogleInstallEnv {
   GOOGLE_CONNECTION_STATUS?: GoogleConnectionStatus
   GOOGLE_ENABLED_SERVICES?: string
   SKEDYUL_API_URL?: string
+  GMAIL_PUBSUB_PROJECT_ID?: string
+  GMAIL_PUBSUB_SERVICE_ACCOUNT_JSON?: string
 }
 
 export function getGoogleConnectionFromEnv(env: GoogleInstallEnv) {

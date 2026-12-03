@@ -25,6 +25,23 @@ export default defineEnv({
     description:
       'Optional override for the OAuth redirect URI. Defaults to {SKEDYUL_API_URL}/api/callbacks/oauth/google/{versionHandle}',
   },
+  GMAIL_PUBSUB_PROJECT_ID: {
+    label: 'Gmail Pub/Sub Project ID',
+    scope: 'provision',
+    required: false,
+    visibility: 'visible',
+    description:
+      'Google Cloud project for Gmail push (Pub/Sub). Required to connect Gmail.',
+    placeholder: 'skedyul',
+  },
+  GMAIL_PUBSUB_SERVICE_ACCOUNT_JSON: {
+    label: 'Gmail Pub/Sub Service Account Key',
+    scope: 'provision',
+    required: false,
+    visibility: 'encrypted',
+    description:
+      'JSON key for a service account with Pub/Sub Admin on GMAIL_PUBSUB_PROJECT_ID. Creates one topic and push subscription per connected mailbox.',
+  },
   GOOGLE_REFRESH_TOKEN: {
     label: 'Google Refresh Token',
     scope: 'install',
@@ -72,7 +89,7 @@ export default defineEnv({
     installPhase: 'post_install',
     required: false,
     visibility: 'visible',
-    description: 'JSON array of enabled services. v1 default: ["calendar"]',
+    description: 'JSON array of allowed services: "calendar", plus "gmail" once Gmail is connected',
     default: '["calendar"]',
   },
 })
