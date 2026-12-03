@@ -86,6 +86,12 @@ export class MailgunProvider implements EmailProvider {
       to: toArray,
       subject: params.subject,
     }
+    if (params.cc && params.cc.length > 0) messageData.cc = params.cc
+    if (params.bcc && params.bcc.length > 0) messageData.bcc = params.bcc
+    // Mailgun takes custom headers as h:<Name>.
+    for (const [name, value] of Object.entries(params.headers ?? {})) {
+      if (value) messageData[`h:${name}`] = value
+    }
 
     // Only include text/html if they have values
     if (params.text) {
