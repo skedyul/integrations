@@ -10,6 +10,8 @@ import type {
 import { createEmailProvider, type EmailEnv } from '../lib/email_provider'
 import { processAttachments } from '../lib/attachments'
 import { withInstallationScope } from '../lib/installation_scope'
+import { toReceiveEnvelope } from '../lib/envelope'
+import { receiveEnvelopeMessage } from '../lib/receive_envelope'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Webhook Lifecycle Hooks
@@ -127,23 +129,51 @@ async function handleReceiveEmail(
     const result = await withInstallationScope(
       channel.appInstallationId,
       async () => {
-        // Capture message first so we have a stable platform messageId
-        const messageResult = await communicationChannel.receiveMessage({
-          communicationChannelId: channel.id,
-          from: inboundEmail.from,
-          message: {
-            message: inboundEmail.textBody,
-            contentRaw: inboundEmail.htmlBody,
-            title: inboundEmail.subject,
-            remoteId: inboundEmail.messageId || undefined,
-            // Create new chat for each email thread (emails are standalone)
-            newChat: true,
-          },
-          remoteId: inboundEmail.messageId || undefined,
-          ...(inboundEmail.attachments.length > 0
-            ? { expectedAttachmentCount: inboundEmail.attachments.length }
-            : {}),
+        // Capture message first so we have a stable platform messageId.
+        // With an envelope, the platform threads it by its email conversation.
+        const headers = inboundEmail.headers ?? {}
+        const envelope = toReceiveEnvelope({
+          from: headers.From ?? inboundEmail.from,
+          to: headers.To ?? inboundEmail.to,
+          cc: headers.Cc,
+          subject: inboundEmail.subject,
+          messageId: headers['Message-Id'] ?? inboundEmail.messageId,
+          inReplyTo: headers['In-Reply-To'],
+          references: headers.References,
         })
+        const messageResult = envelope
+          ? await receiveEnvelopeMessage({
+              communicationChannelId: channel.id,
+              from: inboundEmail.from,
+              to: inboundEmail.to,
+              message: {
+                message: inboundEmail.textBody,
+                ...(inboundEmail.htmlBody ? { contentRaw: inboundEmail.htmlBody } : {}),
+                ...(inboundEmail.subject ? { title: inboundEmail.subject } : {}),
+                remoteId: inboundEmail.messageId || envelope.messageId || '',
+              },
+              remoteId: inboundEmail.messageId || envelope.messageId || '',
+              envelope,
+              ...(inboundEmail.attachments.length > 0
+                ? { expectedAttachmentCount: inboundEmail.attachments.length }
+                : {}),
+            })
+          : await communicationChannel.receiveMessage({
+              communicationChannelId: channel.id,
+              from: inboundEmail.from,
+              message: {
+                message: inboundEmail.textBody,
+                contentRaw: inboundEmail.htmlBody,
+                title: inboundEmail.subject,
+                remoteId: inboundEmail.messageId || undefined,
+                // Create new chat for each email thread (emails are standalone)
+                newChat: true,
+              },
+              remoteId: inboundEmail.messageId || undefined,
+              ...(inboundEmail.attachments.length > 0
+                ? { expectedAttachmentCount: inboundEmail.attachments.length }
+                : {}),
+            })
 
         const messageId = messageResult.messageId
 
