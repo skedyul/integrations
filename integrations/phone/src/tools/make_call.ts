@@ -36,7 +36,10 @@ const MakeCallInputSchema = z.object({
     ),
   communicationChannelId: z.string().describe('The channel (number) this is about'),
   toNumber: z.string().optional().describe('The number to call (intent call)'),
-  device: z.enum(['ios', 'android']).optional().describe('The device registering (intent listen)'),
+  device: z
+    .enum(['ios', 'android', 'web'])
+    .optional()
+    .describe('The device registering (intent listen). web: a browser tab, rung over its open connection'),
   threadId: z.string().optional().describe('The conversation the call was started from'),
   agentMemberId: z.string().optional().describe('The team member placing the call'),
   agentName: z.string().optional().describe("The team member's name"),
@@ -167,15 +170,19 @@ export const makeCallRegistry: ToolDefinition<MakeCallInput, MakeCallOutput> = {
         context.env,
       )
 
-      // A device being rung: a longer-lived token that may receive, tied to
-      // the push credential that can wake that kind of device.
+      // A device being rung: a longer-lived token that may receive. A phone
+      // is tied to the push credential that can wake it; a browser tab is
+      // rung over the connection it keeps open, so it needs none.
       if (intent === 'listen') {
-        const pushCredentialSid = await getPushCredentialSid(
-          client,
-          context.env,
-          input.device === 'android' ? 'android' : 'ios',
-        )
-        if (!pushCredentialSid) {
+        const isBrowser = input.device === 'web'
+        const pushCredentialSid = isBrowser
+          ? undefined
+          : await getPushCredentialSid(
+              client,
+              context.env,
+              input.device === 'android' ? 'android' : 'ios',
+            )
+        if (!isBrowser && !pushCredentialSid) {
           return createValidationError(
             'Incoming calls are not set up for this kind of phone yet: the app needs a Twilio push credential',
           )
@@ -187,7 +194,7 @@ export const makeCallRegistry: ToolDefinition<MakeCallInput, MakeCallOutput> = {
         listenToken.addGrant(
           new twilio.jwt.AccessToken.VoiceGrant({
             incomingAllow: true,
-            pushCredentialSid,
+            ...(pushCredentialSid ? { pushCredentialSid } : {}),
           }),
         )
         // This person's app can now be rung: note them on every number of
