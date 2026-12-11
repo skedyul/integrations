@@ -12,6 +12,7 @@ import {
   uploadRemoteFile,
 } from '../../lib/inbound_message'
 import { resolveChannelForMetaResource } from '../../lib/meta_webhook/resolve_channel'
+import { waIdToE164 } from '../../lib/meta_webhook/phone_identifier'
 import type {
   MetaWebhookChange,
   MetaWebhookEntry,
@@ -105,14 +106,24 @@ async function processWhatsAppMessage(
     members,
   })
 
+  // People are addressed in E.164 (+61…), the spelling Skedyul stores for
+  // phone numbers, not as WhatsApp's bare wa_id (61…).
   await receiveInbound({
     communicationChannelId: resolved.channelId,
-    from,
+    from: waIdToE164(from),
     to: businessPhone ?? resolved.channelIdentifier,
     text,
     remoteId: messageId,
     displayName,
-    group,
+    group: group
+      ? {
+          ...group,
+          participants: group.participants?.map((person) => ({
+            ...person,
+            identifierValue: waIdToE164(person.identifierValue),
+          })),
+        }
+      : undefined,
     referral: message.referral
       ? {
           sourceId: message.referral.source_id,
