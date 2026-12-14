@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   pickChannel,
   toE164Phone,
+  waIdToE164,
   whatsappPhoneLookupKeys,
 } from './phone_identifier.ts'
 
@@ -63,4 +64,16 @@ test('Meta display numbers become E.164', () => {
   assert.equal(toE164Phone('+61 485 089 337'), '+61485089337')
   assert.equal(toE164Phone('61485089337'), '+61485089337')
   assert.equal(toE164Phone('+61485089337'), '+61485089337')
+})
+
+test('a WhatsApp sender is addressed in E.164, like Twilio and CRM phone fields', () => {
+  assert.equal(waIdToE164('61424947416'), '+61424947416')
+  assert.equal(waIdToE164('+61424947416'), '+61424947416')
+  assert.equal(waIdToE164(' 61424947416 '), '+61424947416')
+})
+
+test('ids that are not bare numbers are passed through', () => {
+  assert.equal(waIdToE164('120363025246125486@g.us'), '120363025246125486@g.us')
+  assert.equal(waIdToE164('abc'), 'abc')
+  assert.equal(waIdToE164('123'), '123')
 })

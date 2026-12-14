@@ -10,6 +10,17 @@ export function toE164Phone(value: string): string {
 }
 
 /**
+ * A WhatsApp id (`wa_id`, message `from`) as the E.164 address Skedyul stores
+ * for phone numbers: WhatsApp sends `61412345678`, Twilio and CRM phone fields
+ * hold `+61412345678`. Anything that is not a bare number (group ids, LIDs)
+ * is returned as given.
+ */
+export function waIdToE164(value: string): string {
+  const trimmed = value.trim()
+  return /^\+?\d{6,15}$/.test(trimmed) ? `+${phoneDigits(trimmed)}` : trimmed
+}
+
+/**
  * Values to try against a CRM phone filter. The filter compares the raw stored
  * string, which is E.164, while the channel identifier often keeps spaces.
  */
