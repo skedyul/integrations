@@ -1,6 +1,7 @@
 import {
   dialableNumber,
   formatCallRecipients,
+  memberIdFromIdentity,
   parseCallRecipients,
   twimlAppName,
   voiceIdentity,
@@ -113,5 +114,19 @@ describe('outbound voice', () => {
     expect(findPushCredentialSid(credentials, 'android')).toBe('CR_android')
     expect(findPushCredentialSid(credentials, 'ios')).toBe('CR_ios')
     expect(findPushCredentialSid(credentials.slice(0, 1), 'ios')).toBeNull()
+  })
+})
+
+describe('memberIdFromIdentity', () => {
+  it('reads the member from a client identity, as Twilio writes it or not', () => {
+    expect(memberIdFromIdentity('client:member_cm123abc')).toBe('cm123abc')
+    expect(memberIdFromIdentity('member_cm123abc')).toBe('cm123abc')
+    expect(memberIdFromIdentity(voiceIdentity('cm123abc'))).toBe('cm123abc')
+  })
+
+  it('is null for a phone number or an unknown client', () => {
+    expect(memberIdFromIdentity('+61400001111')).toBeNull()
+    expect(memberIdFromIdentity('client:member_unknown')).toBeNull()
+    expect(memberIdFromIdentity(undefined)).toBeNull()
   })
 })

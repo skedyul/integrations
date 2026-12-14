@@ -14,6 +14,17 @@ export function voiceIdentity(memberId: string): string {
   return `member_${safe || 'unknown'}`
 }
 
+/**
+ * The member a client identity belongs to: `member_<id>`, or `client:member_<id>`
+ * as Twilio writes the `To` of a call it rang in a client. Null for anything
+ * else, e.g. a phone number.
+ */
+export function memberIdFromIdentity(raw: string | null | undefined): string | null {
+  const identity = (raw ?? '').trim().replace(/^client:/, '')
+  const match = /^member_([A-Za-z0-9_]+)$/.exec(identity)
+  return match && match[1] !== 'unknown' ? match[1] : null
+}
+
 /** One TwiML Application per installation, found again by this name. */
 export function twimlAppName(appInstallationId: string): string {
   return `Skedyul calls ${appInstallationId}`.slice(0, 64)
