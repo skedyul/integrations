@@ -89,4 +89,16 @@ Workflow input type: `@app/realestate/enquiry/created`. Bundled handle: `sync-re
 | Tool | Description |
 | ---- | ----------- |
 | `check_ignite_integration` | Reconcile agencies from Integrations API; complete/invalidate setup |
+| `ensure_rea_webhooks` | Repair: point REA's `EnquiryCreated` subscription at this install. Can replace the subscription |
+| `list_rea_enquiries` | Read-only: the enquiries REA received recently and whether each is in the CRM |
+| `recover_rea_enquiry` | Fetch one missed enquiry from REA and run it through the normal enquiry sync |
 | `ping` | Health check |
+
+### Recovering a missed enquiry
+
+REA signs each webhook and the signature lasts 8 hours, so an old request cannot be replayed. Fetch the enquiry again instead:
+
+1. `list_rea_enquiries` with `hours` covering the outage. Look for `status: "missing"`.
+2. `recover_rea_enquiry` with that `enquiry_id`. It does nothing when the enquiry is already in the CRM, or when it is REA's second copy of one that is.
+
+Neither tool returns contact details or changes the webhook subscription. An enquiry someone typed into the CRM by hand is not recognised, so it still lists as missing.
