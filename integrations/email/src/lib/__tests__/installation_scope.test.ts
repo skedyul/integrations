@@ -67,4 +67,37 @@ describe('withInstallationScope', () => {
 
     expect(exchangeRaw).toHaveBeenCalledTimes(1)
   })
+
+  describe('when the installation runs another version of the app', () => {
+    const jwt = (prefix: string, avi: string) =>
+      `${prefix}h.${Buffer.from(JSON.stringify({ avi })).toString('base64url')}.s`
+
+    it('stops before running anything', async () => {
+      currentToken = jwt('sk_prv_', 'dev')
+      exchangeRaw.mockResolvedValue({ token: jwt('sk_wkp_', 'prod'), appInstallationId: 'install-1' })
+      const fn = jest.fn(async () => 'ran')
+
+      await expect(withInstallationScope('install-1', fn)).rejects.toMatchObject({
+        name: 'OtherAppVersionError',
+      })
+      expect(fn).not.toHaveBeenCalled()
+    })
+
+    it('runs when both tokens name the same version', async () => {
+      currentToken = jwt('sk_prv_', 'prod')
+      exchangeRaw.mockResolvedValue({ token: jwt('sk_wkp_', 'prod'), appInstallationId: 'install-1' })
+
+      await expect(withInstallationScope('install-1', async () => 'ran')).resolves.toBe('ran')
+    })
+
+    it('runs when either token names no version', async () => {
+      currentToken = 'sk_app_longlived'
+      exchangeRaw.mockResolvedValue({ token: jwt('sk_wkp_', 'prod'), appInstallationId: 'install-1' })
+      await expect(withInstallationScope('install-1', async () => 'ran')).resolves.toBe('ran')
+
+      currentToken = jwt('sk_prv_', 'dev')
+      exchangeRaw.mockResolvedValue({ token: 'sk_wkp_unreadable', appInstallationId: 'install-1' })
+      await expect(withInstallationScope('install-1', async () => 'ran')).resolves.toBe('ran')
+    })
+  })
 })

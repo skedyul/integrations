@@ -9,7 +9,7 @@ import type {
 } from 'skedyul'
 import { createEmailProvider, type EmailEnv } from '../lib/email_provider'
 import { processAttachments } from '../lib/attachments'
-import { withInstallationScope } from '../lib/installation_scope'
+import { OtherAppVersionError, withInstallationScope } from '../lib/installation_scope'
 import { toReceiveEnvelope } from '../lib/envelope'
 import { receiveEnvelopeMessage } from '../lib/receive_envelope'
 
@@ -217,6 +217,17 @@ async function handleReceiveEmail(
       to: inboundEmail.to,
     })
   } catch (err) {
+    // Each version (Dev, Prod) has its own Mailgun route for the same domain, so
+    // each gets every email. The version the channel is installed on saves it.
+    if (err instanceof OtherAppVersionError) {
+      console.log('[Email Webhook] Ignored: channel belongs to another app version', {
+        channelId: channel.id,
+      })
+      return {
+        status: 200,
+        body: { success: true, ignored: 'other_app_version' },
+      }
+    }
     console.error('[Email Webhook] Failed to create message:', err)
     return {
       status: 500,

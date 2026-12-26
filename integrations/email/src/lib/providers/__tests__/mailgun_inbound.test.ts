@@ -115,8 +115,8 @@ describe('fetchMailgunAttachment', () => {
 })
 
 describe('readMailgunHeaders', () => {
-  it('prefers route fields and falls back to message-headers', () => {
-    const { readMailgunHeaders } = jest.requireActual('../mailgun') as typeof import('../mailgun')
+  it('prefers route fields and falls back to message-headers', async () => {
+    const { readMailgunHeaders } = await import('../mailgun')
     expect(
       readMailgunHeaders({
         To: 'hello@acme.skedyul.app',
