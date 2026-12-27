@@ -53,7 +53,10 @@ describe('receive_email when Dev and Prod both get the email', () => {
 
   it('saves it on the version the channel is installed on', async () => {
     ownToken = jwt('sk_prv_', 'prod')
-    await expect(receive()).resolves.toEqual({ status: 200, body: { success: true } })
+    await expect(receive()).resolves.toEqual({
+      status: 200,
+      body: { success: true, messageId: 'msg_1' },
+    })
     expect(receiveEnvelopeMessage).toHaveBeenCalledTimes(1)
   })
 

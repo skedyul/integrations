@@ -7,7 +7,12 @@ import type {
   CommunicationChannelLifecycleContext,
   WebhookLifecycleResult,
 } from 'skedyul'
-import { createEmailProvider, type EmailEnv } from '../lib/email_provider'
+import {
+  createEmailProvider,
+  type EmailEnv,
+  type EmailProvider,
+  type InboundEmail,
+} from '../lib/email_provider'
 import { processAttachments } from '../lib/attachments'
 import { OtherAppVersionError, withInstallationScope } from '../lib/installation_scope'
 import { toReceiveEnvelope } from '../lib/envelope'
@@ -61,9 +66,11 @@ async function handleCommunicationChannelDeleted(
  * 1. Verify webhook signature
  * 2. Parse inbound email data
  * 3. Find communication channel by recipient address
- * 4. receiveMessage (pre-generates messageId)
- * 5. processAttachments → file.upload
- * 6. attachFilesToMessage (race-free; emits thread.attachment.received)
+ * 4. receiveMessage (pre-generates messageId) — failure here is a 500,
+ *    except a channel on another app version, which is ignored with a 200
+ * 5. processAttachments → file.upload          — failures from here on are
+ * 6. attachFilesToMessage (race-free; emits     logged and returned as 200,
+ *    thread.attachment.received)                since the email is captured
  */
 async function handleReceiveEmail(
   request: WebhookRequest,
@@ -123,121 +130,201 @@ async function handleReceiveEmail(
 
   const channel = channels[0]
 
+  const logContext = {
+    appVersionId: context.app?.versionId,
+    channelId: channel.id,
+    appInstallationId: channel.appInstallationId,
+    remoteId: inboundEmail.messageId || undefined,
+    from: inboundEmail.from,
+    to: inboundEmail.to,
+  }
+
   // File operations need a workplace-scoped token. Installation-scoped webhook
   // invocations already have one, so withInstallationScope skips the exchange.
+  //
+  // Two stages, failing differently:
+  // - capture (token scope + receiveMessage): if this fails the email was NOT
+  //   recorded by this invocation, so return 500 with the cause.
+  // - post-capture (attachments): the message already exists, so a failure here
+  //   is logged and reported in the body but must not turn into a 500. A 500
+  //   would mark a received email as failed and invite a provider retry, and
+  //   receiveMessage has no hard uniqueness guarantee on remoteId.
+  let outcome: CaptureOutcome
   try {
-    const result = await withInstallationScope(
-      channel.appInstallationId,
-      async () => {
-        // Capture message first so we have a stable platform messageId.
-        // With an envelope, the platform threads it by its email conversation.
-        const headers = inboundEmail.headers ?? {}
-        const envelope = toReceiveEnvelope({
-          from: headers.From ?? inboundEmail.from,
-          to: headers.To ?? inboundEmail.to,
-          cc: headers.Cc,
-          subject: inboundEmail.subject,
-          messageId: headers['Message-Id'] ?? inboundEmail.messageId,
-          inReplyTo: headers['In-Reply-To'],
-          references: headers.References,
-        })
-        const messageResult = envelope
-          ? await receiveEnvelopeMessage({
-              communicationChannelId: channel.id,
-              from: inboundEmail.from,
-              to: inboundEmail.to,
-              message: {
-                message: inboundEmail.textBody,
-                ...(inboundEmail.htmlBody ? { contentRaw: inboundEmail.htmlBody } : {}),
-                ...(inboundEmail.subject ? { title: inboundEmail.subject } : {}),
-                remoteId: inboundEmail.messageId || envelope.messageId || '',
-              },
-              remoteId: inboundEmail.messageId || envelope.messageId || '',
-              envelope,
-              ...(inboundEmail.attachments.length > 0
-                ? { expectedAttachmentCount: inboundEmail.attachments.length }
-                : {}),
-            })
-          : await communicationChannel.receiveMessage({
-              communicationChannelId: channel.id,
-              from: inboundEmail.from,
-              message: {
-                message: inboundEmail.textBody,
-                contentRaw: inboundEmail.htmlBody,
-                title: inboundEmail.subject,
-                remoteId: inboundEmail.messageId || undefined,
-                // Create new chat for each email thread (emails are standalone)
-                newChat: true,
-              },
-              remoteId: inboundEmail.messageId || undefined,
-              ...(inboundEmail.attachments.length > 0
-                ? { expectedAttachmentCount: inboundEmail.attachments.length }
-                : {}),
-            })
+    outcome = await withInstallationScope(channel.appInstallationId, async () => {
+      let messageId: string
+      try {
+        messageId = (await captureMessage(inboundEmail, channel.id)).messageId
+      } catch (err) {
+        throw new CaptureError('receive_message', err)
+      }
 
-        const messageId = messageResult.messageId
+      console.log('[Email Webhook] Message captured:', { ...logContext, messageId })
 
-        if (inboundEmail.attachments.length > 0) {
-          const attachments = await processAttachments({
-            attachments: inboundEmail.attachments,
-            messageId,
-            provider,
-          })
-
-          console.log('[Email Webhook] Processed attachments:', attachments.length)
-
-          if (attachments.length === 0) {
-            // Fail the webhook so this is visible in Temporal. Timeouts already
-            // retry via callWebhookActivity; a 200 with zero files hid the drop.
-            throw new Error(
-              `Failed to process all ${inboundEmail.attachments.length} email attachment(s)`,
-            )
-          }
-
-          const attachResult = await communicationChannel.attachFilesToMessage({
-            messageId,
-            attachments: attachments.map((a) => ({
-              fileId: a.fileId,
-              name: a.name,
-              mimeType: a.mimeType,
-              size: a.size,
-            })),
-          })
-          console.log('[Email Webhook] Linked attachments:', attachResult.attachmentCount)
-        }
-
-        return messageResult
-      },
-    )
-
-    console.log('[Email Webhook] Message created:', {
-      channelId: channel.id,
-      messageId: result.messageId,
-      from: inboundEmail.from,
-      to: inboundEmail.to,
+      const attachmentError = await linkAttachments(inboundEmail, messageId, provider)
+      return { messageId, attachmentError }
     })
   } catch (err) {
     // Each version (Dev, Prod) has its own Mailgun route for the same domain, so
     // each gets every email. The version the channel is installed on saves it.
     if (err instanceof OtherAppVersionError) {
-      console.log('[Email Webhook] Ignored: channel belongs to another app version', {
-        channelId: channel.id,
-      })
+      console.log('[Email Webhook] Ignored: channel belongs to another app version', logContext)
       return {
         status: 200,
         body: { success: true, ignored: 'other_app_version' },
       }
     }
-    console.error('[Email Webhook] Failed to create message:', err)
+    // withInstallationScope's token exchange runs before receiveMessage.
+    const stage = err instanceof CaptureError ? err.stage : 'installation_scope'
+    const cause = err instanceof CaptureError ? err.cause : err
+    const detail = errorMessage(cause)
+    console.error('[Email Webhook] Failed to capture email:', { ...logContext, stage, detail }, cause)
     return {
       status: 500,
-      body: { error: 'Failed to process email' },
+      body: { error: 'Failed to process email', stage, detail },
+    }
+  }
+
+  if (outcome.attachmentError) {
+    console.error('[Email Webhook] Email captured but attachments failed:', {
+      ...logContext,
+      messageId: outcome.messageId,
+      detail: outcome.attachmentError,
+    })
+    return {
+      status: 200,
+      body: {
+        success: true,
+        messageId: outcome.messageId,
+        attachmentError: outcome.attachmentError,
+      },
     }
   }
 
   return {
     status: 200,
-    body: { success: true },
+    body: { success: true, messageId: outcome.messageId },
+  }
+}
+
+type CaptureOutcome = { messageId: string; attachmentError?: string }
+
+type CaptureStage = 'installation_scope' | 'receive_message'
+
+class CaptureError extends Error {
+  readonly stage: CaptureStage
+  override readonly cause: unknown
+
+  constructor(stage: CaptureStage, cause: unknown) {
+    super(`${stage}: ${errorMessage(cause)}`)
+    this.name = 'CaptureError'
+    this.stage = stage
+    this.cause = cause
+  }
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+/**
+ * Capture the message so we have a stable platform messageId.
+ * With an envelope, the platform threads it by its email conversation.
+ */
+async function captureMessage(
+  inboundEmail: InboundEmail,
+  communicationChannelId: string,
+): Promise<{ messageId: string }> {
+  const headers = inboundEmail.headers ?? {}
+  const envelope = toReceiveEnvelope({
+    from: headers.From ?? inboundEmail.from,
+    to: headers.To ?? inboundEmail.to,
+    cc: headers.Cc,
+    subject: inboundEmail.subject,
+    messageId: headers['Message-Id'] ?? inboundEmail.messageId,
+    inReplyTo: headers['In-Reply-To'],
+    references: headers.References,
+  })
+  const expected =
+    inboundEmail.attachments.length > 0
+      ? { expectedAttachmentCount: inboundEmail.attachments.length }
+      : {}
+
+  if (envelope) {
+    return receiveEnvelopeMessage({
+      communicationChannelId,
+      from: inboundEmail.from,
+      to: inboundEmail.to,
+      message: {
+        message: inboundEmail.textBody,
+        ...(inboundEmail.htmlBody ? { contentRaw: inboundEmail.htmlBody } : {}),
+        ...(inboundEmail.subject ? { title: inboundEmail.subject } : {}),
+        remoteId: inboundEmail.messageId || envelope.messageId || '',
+      },
+      remoteId: inboundEmail.messageId || envelope.messageId || '',
+      envelope,
+      ...expected,
+    })
+  }
+
+  return communicationChannel.receiveMessage({
+    communicationChannelId,
+    from: inboundEmail.from,
+    message: {
+      message: inboundEmail.textBody,
+      contentRaw: inboundEmail.htmlBody,
+      title: inboundEmail.subject,
+      remoteId: inboundEmail.messageId || undefined,
+      // Create new chat for each email thread (emails are standalone)
+      newChat: true,
+    },
+    remoteId: inboundEmail.messageId || undefined,
+    ...expected,
+  })
+}
+
+/**
+ * Upload attachments and link them to an already-captured message.
+ * Never throws: returns an error description instead, because the message
+ * itself has been received at this point.
+ */
+async function linkAttachments(
+  inboundEmail: InboundEmail,
+  messageId: string,
+  provider: EmailProvider,
+): Promise<string | undefined> {
+  if (inboundEmail.attachments.length === 0) return undefined
+
+  try {
+    const attachments = await processAttachments({
+      attachments: inboundEmail.attachments,
+      messageId,
+      provider,
+    })
+
+    console.log('[Email Webhook] Processed attachments:', attachments.length)
+
+    if (attachments.length === 0) {
+      return `Failed to process all ${inboundEmail.attachments.length} email attachment(s)`
+    }
+
+    const attachResult = await communicationChannel.attachFilesToMessage({
+      messageId,
+      attachments: attachments.map((a) => ({
+        fileId: a.fileId,
+        name: a.name,
+        mimeType: a.mimeType,
+        size: a.size,
+      })),
+    })
+    console.log('[Email Webhook] Linked attachments:', attachResult.attachmentCount)
+
+    if (attachments.length < inboundEmail.attachments.length) {
+      return `Processed ${attachments.length} of ${inboundEmail.attachments.length} email attachment(s)`
+    }
+    return undefined
+  } catch (err) {
+    return `Failed to link attachments: ${errorMessage(err)}`
   }
 }
 
