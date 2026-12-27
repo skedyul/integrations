@@ -86,6 +86,12 @@ export class MailgunProvider implements EmailProvider {
       to: toArray,
       subject: params.subject,
     }
+    if (params.cc && params.cc.length > 0) messageData.cc = params.cc
+    if (params.bcc && params.bcc.length > 0) messageData.bcc = params.bcc
+    // Mailgun takes custom headers as h:<Name>.
+    for (const [name, value] of Object.entries(params.headers ?? {})) {
+      if (value) messageData[`h:${name}`] = value
+    }
 
     // Only include text/html if they have values
     if (params.text) {
@@ -195,6 +201,7 @@ export class MailgunProvider implements EmailProvider {
       messageId: (body['Message-Id'] ?? '') as string,
       timestamp: new Date(Number(body.timestamp) * 1000),
       attachments,
+      headers: readMailgunHeaders(body),
     }
   }
 
@@ -204,4 +211,30 @@ export class MailgunProvider implements EmailProvider {
     // platform webhook HTTP budget.
     return fetchMailgunAttachment(url, this.apiKey)
   }
+}
+
+/** Headers the email envelope needs, from the route's fields or `message-headers`. */
+export function readMailgunHeaders(body: Record<string, unknown>): Record<string, string> {
+  const wanted = ['From', 'To', 'Cc', 'Message-Id', 'In-Reply-To', 'References']
+  const out: Record<string, string> = {}
+  let listed: Array<[string, string]> = []
+  try {
+    const raw = body['message-headers']
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+    if (Array.isArray(parsed)) {
+      listed = parsed.filter(
+        (h): h is [string, string] =>
+          Array.isArray(h) && typeof h[0] === 'string' && typeof h[1] === 'string',
+      )
+    }
+  } catch {
+    listed = []
+  }
+  for (const name of wanted) {
+    const direct = body[name] ?? body[name.toLowerCase()]
+    const fromList = listed.find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1]
+    const value = typeof direct === 'string' && direct.trim() ? direct : fromList
+    if (value && value.trim()) out[name] = value.trim()
+  }
+  return out
 }

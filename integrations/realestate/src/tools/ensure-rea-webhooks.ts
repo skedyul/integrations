@@ -146,7 +146,7 @@ export const ensureReaWebhooksRegistry: ToolDefinition<
           ),
         )
       )
-        .flat()
+        .flatMap((result) => result.enquiries)
         .sort((left, right) => (right.receivedAt ?? '').localeCompare(left.receivedAt ?? ''))
         .slice(0, 10)
         .map((enquiry) => ({

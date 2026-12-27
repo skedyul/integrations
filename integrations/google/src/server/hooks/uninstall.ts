@@ -7,6 +7,7 @@ import {
 } from '../../lib/google_client'
 import type { GoogleInstallEnv } from '../../lib/google_install_env'
 import { stopCalendarWatch } from '../../services/calendar/watch'
+import { findMailboxRegistration, stopGmailMailbox } from '../../lib/gmail/mailbox'
 
 type UninstallLog = UninstallHandlerContext['log']
 
@@ -55,6 +56,23 @@ export default async function uninstall(
 
   const stopped = await stopCalendarWatches(env, ctx.log)
   ctx.log.info(`[Google Uninstall] Stopped ${stopped} push channel(s)`)
+
+  // Gmail: stop the watch, delete its Pub/Sub topic and sync schedule.
+  try {
+    const mailbox = await findMailboxRegistration()
+    if (mailbox) {
+      let auth = null
+      try {
+        auth = await getOAuthClientWithInlineRefresh(env)
+      } catch (error) {
+        ctx.log.warn('[Google Uninstall] Could not authorize to stop the Gmail watch:', error)
+      }
+      await stopGmailMailbox({ auth, env, registration: mailbox, log: ctx.log })
+      ctx.log.info('[Google Uninstall] Stopped Gmail mailbox sync')
+    }
+  } catch (error) {
+    ctx.log.warn('[Google Uninstall] Could not stop Gmail mailbox sync:', error)
+  }
 
   if (env.GOOGLE_REFRESH_TOKEN) {
     await revokeGoogleRefreshToken(env)

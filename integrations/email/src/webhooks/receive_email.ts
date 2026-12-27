@@ -14,7 +14,9 @@ import {
   type InboundEmail,
 } from '../lib/email_provider'
 import { processAttachments } from '../lib/attachments'
-import { withInstallationScope } from '../lib/installation_scope'
+import { OtherAppVersionError, withInstallationScope } from '../lib/installation_scope'
+import { toReceiveEnvelope } from '../lib/envelope'
+import { receiveEnvelopeMessage } from '../lib/receive_envelope'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Webhook Lifecycle Hooks
@@ -64,7 +66,8 @@ async function handleCommunicationChannelDeleted(
  * 1. Verify webhook signature
  * 2. Parse inbound email data
  * 3. Find communication channel by recipient address
- * 4. receiveMessage (pre-generates messageId) — failure here is a 500
+ * 4. receiveMessage (pre-generates messageId) — failure here is a 500,
+ *    except a channel on another app version, which is ignored with a 200
  * 5. processAttachments → file.upload          — failures from here on are
  * 6. attachFilesToMessage (race-free; emits     logged and returned as 200,
  *    thread.attachment.received)                since the email is captured
@@ -151,23 +154,7 @@ async function handleReceiveEmail(
     outcome = await withInstallationScope(channel.appInstallationId, async () => {
       let messageId: string
       try {
-        const messageResult = await communicationChannel.receiveMessage({
-          communicationChannelId: channel.id,
-          from: inboundEmail.from,
-          message: {
-            message: inboundEmail.textBody,
-            contentRaw: inboundEmail.htmlBody,
-            title: inboundEmail.subject,
-            remoteId: inboundEmail.messageId || undefined,
-            // Create new chat for each email thread (emails are standalone)
-            newChat: true,
-          },
-          remoteId: inboundEmail.messageId || undefined,
-          ...(inboundEmail.attachments.length > 0
-            ? { expectedAttachmentCount: inboundEmail.attachments.length }
-            : {}),
-        })
-        messageId = messageResult.messageId
+        messageId = (await captureMessage(inboundEmail, channel.id)).messageId
       } catch (err) {
         throw new CaptureError('receive_message', err)
       }
@@ -178,6 +165,15 @@ async function handleReceiveEmail(
       return { messageId, attachmentError }
     })
   } catch (err) {
+    // Each version (Dev, Prod) has its own Mailgun route for the same domain, so
+    // each gets every email. The version the channel is installed on saves it.
+    if (err instanceof OtherAppVersionError) {
+      console.log('[Email Webhook] Ignored: channel belongs to another app version', logContext)
+      return {
+        status: 200,
+        body: { success: true, ignored: 'other_app_version' },
+      }
+    }
     // withInstallationScope's token exchange runs before receiveMessage.
     const stage = err instanceof CaptureError ? err.stage : 'installation_scope'
     const cause = err instanceof CaptureError ? err.cause : err
@@ -229,6 +225,62 @@ class CaptureError extends Error {
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
+}
+
+/**
+ * Capture the message so we have a stable platform messageId.
+ * With an envelope, the platform threads it by its email conversation.
+ */
+async function captureMessage(
+  inboundEmail: InboundEmail,
+  communicationChannelId: string,
+): Promise<{ messageId: string }> {
+  const headers = inboundEmail.headers ?? {}
+  const envelope = toReceiveEnvelope({
+    from: headers.From ?? inboundEmail.from,
+    to: headers.To ?? inboundEmail.to,
+    cc: headers.Cc,
+    subject: inboundEmail.subject,
+    messageId: headers['Message-Id'] ?? inboundEmail.messageId,
+    inReplyTo: headers['In-Reply-To'],
+    references: headers.References,
+  })
+  const expected =
+    inboundEmail.attachments.length > 0
+      ? { expectedAttachmentCount: inboundEmail.attachments.length }
+      : {}
+
+  if (envelope) {
+    return receiveEnvelopeMessage({
+      communicationChannelId,
+      from: inboundEmail.from,
+      to: inboundEmail.to,
+      message: {
+        message: inboundEmail.textBody,
+        ...(inboundEmail.htmlBody ? { contentRaw: inboundEmail.htmlBody } : {}),
+        ...(inboundEmail.subject ? { title: inboundEmail.subject } : {}),
+        remoteId: inboundEmail.messageId || envelope.messageId || '',
+      },
+      remoteId: inboundEmail.messageId || envelope.messageId || '',
+      envelope,
+      ...expected,
+    })
+  }
+
+  return communicationChannel.receiveMessage({
+    communicationChannelId,
+    from: inboundEmail.from,
+    message: {
+      message: inboundEmail.textBody,
+      contentRaw: inboundEmail.htmlBody,
+      title: inboundEmail.subject,
+      remoteId: inboundEmail.messageId || undefined,
+      // Create new chat for each email thread (emails are standalone)
+      newChat: true,
+    },
+    remoteId: inboundEmail.messageId || undefined,
+    ...expected,
+  })
 }
 
 /**

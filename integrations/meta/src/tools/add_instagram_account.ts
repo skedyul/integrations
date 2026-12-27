@@ -11,9 +11,12 @@ import {
   createNotFoundError,
   createMetaError,
 } from '../lib/response'
+import { syncMetaChannelSetup } from '../lib/channel_setup'
 
 const AddInstagramAccountInputSchema = z.object({
-  instagram_account_id: z.string().describe('Meta Graph API Instagram Account ID'),
+  instagram_account_id: z.string().optional().describe('Meta Graph API Instagram Account ID'),
+  /** The asset id, as Settings → Communication passes it. */
+  id: z.string().optional().describe('Same as the id above; the Communication page passes it as `id`'),
   name: z.string().optional().describe('Friendly name for the Instagram channel'),
 })
 
@@ -76,7 +79,13 @@ export const addInstagramAccountRegistry: ToolDefinition<
       return createValidationError('This tool can only be called in a runtime context')
     }
 
-    const { instagram_account_id, name } = input
+    const instagram_account_id = input.instagram_account_id || input.id
+    const { name } = input
+    // Run from Settings → Communication: stay there instead of redirecting.
+    const fromCommunication = !input.instagram_account_id && !!input.id
+    if (!instagram_account_id) {
+      return createValidationError('Missing required field: instagram_account_id')
+    }
 
     const accounts = await instance.list('instagram_account', {
       filter: { instagram_account_id },
@@ -120,6 +129,8 @@ export const addInstagramAccountRegistry: ToolDefinition<
     // Instagram DMs are only delivered once the linked Page is subscribed.
     await subscribeLinkedPage(context.env, account.facebook_page_id)
 
+    await syncMetaChannelSetup(context.env)
+
     return createSuccessResponse(
       {
         status: 'success',
@@ -128,9 +139,7 @@ export const addInstagramAccountRegistry: ToolDefinition<
       },
       {
         billing: { credits: 1 },
-        effect: {
-          redirect: `/instagram-accounts/${account.id}/overview`,
-        },
+        ...(fromCommunication ? {} : { effect: { redirect: `/instagram-accounts/${account.id}/overview` } }),
       },
     )
   },

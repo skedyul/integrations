@@ -7,9 +7,13 @@ const receiveMessage = jest.fn<AnyFn>()
 const attachFilesToMessage = jest.fn<AnyFn>()
 const exchangeRaw = jest.fn<AnyFn>()
 const processAttachments = jest.fn<AnyFn>()
+// Emails with a readable sender are captured with an envelope (threading).
+const receiveEnvelopeMessage = jest.fn<AnyFn>()
 let currentToken = 'sk_wkp_installation'
 
+const skedyul = await import('skedyul')
 jest.unstable_mockModule('skedyul', () => ({
+  ...skedyul,
   communicationChannel: { list, receiveMessage, attachFilesToMessage },
   getConfig: () => ({ baseUrl: 'https://admin.example', apiToken: currentToken }),
   token: { exchangeRaw },
@@ -36,11 +40,12 @@ jest.unstable_mockModule('../../lib/email_provider', () => ({
 }))
 
 jest.unstable_mockModule('../../lib/attachments', () => ({ processAttachments }))
+jest.unstable_mockModule('../../lib/receive_envelope', () => ({ receiveEnvelopeMessage }))
 
 let handler: AnyFn
 
 beforeAll(async () => {
-  ;({ receiveEmailRegistry: { handler } = {} as any } = (await import('../receive_email')) as any)
+  handler = (await import('../receive_email')).receiveEmailRegistry.handler as AnyFn
 })
 
 const context = {
@@ -58,7 +63,8 @@ describe('receive_email webhook', () => {
     currentToken = 'sk_wkp_installation'
     inboundEmail.attachments = []
     list.mockReset().mockResolvedValue([{ id: 'comm_1', appInstallationId: 'inst_1' }])
-    receiveMessage.mockReset().mockResolvedValue({ messageId: 'msg_1' })
+    receiveMessage.mockReset()
+    receiveEnvelopeMessage.mockReset().mockResolvedValue({ messageId: 'msg_1' })
     attachFilesToMessage.mockReset().mockResolvedValue({ attachmentCount: 1 })
     exchangeRaw.mockReset().mockResolvedValue({ token: 'sk_wkp_scoped' })
     processAttachments.mockReset()
@@ -67,13 +73,14 @@ describe('receive_email webhook', () => {
   it('returns 200 with the messageId when the email is captured', async () => {
     const res = await handler(request, context)
     expect(res).toEqual({ status: 200, body: { success: true, messageId: 'msg_1' } })
-    expect(receiveMessage).toHaveBeenCalledWith(
+    expect(receiveEnvelopeMessage).toHaveBeenCalledWith(
       expect.objectContaining({ communicationChannelId: 'comm_1', remoteId: '<abc@mail.example>' }),
     )
+    expect(receiveMessage).not.toHaveBeenCalled()
   })
 
   it('returns 500 with the cause when receiveMessage fails (email not captured)', async () => {
-    receiveMessage.mockRejectedValue(new Error('Channel does not belong to this app version'))
+    receiveEnvelopeMessage.mockRejectedValue(new Error('Channel does not belong to this app version'))
     const res = await handler(request, context)
     expect(res).toEqual({
       status: 500,
@@ -91,7 +98,7 @@ describe('receive_email webhook', () => {
     const res = await handler(request, context)
     expect(res.status).toBe(500)
     expect(res.body).toMatchObject({ stage: 'installation_scope', detail: 'Installation not accessible' })
-    expect(receiveMessage).not.toHaveBeenCalled()
+    expect(receiveEnvelopeMessage).not.toHaveBeenCalled()
   })
 
   describe('after the email is captured', () => {

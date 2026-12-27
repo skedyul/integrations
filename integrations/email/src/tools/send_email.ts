@@ -3,11 +3,27 @@ import type { ToolDefinition } from 'skedyul'
 import {
   MessageSendInputSchema,
   MessageSendOutputSchema,
+  z,
   type MessageSendInput,
   type MessageSendOutput,
 } from 'skedyul'
 import { createEmailProvider, type EmailEnv, type EmailAttachment } from '../lib/email_provider'
 import { createSuccessResponse, createEmailError } from '../lib/response'
+import { conversationIdFor, resolveEnvelopeSend, SendEnvelopeSchema } from '../lib/envelope'
+
+/** The standard send input, plus the email envelope Skedyul adds on email threads. */
+const SendEmailInputSchema = MessageSendInputSchema.extend({
+  envelope: SendEnvelopeSchema.optional(),
+})
+
+/**
+ * The SDK's send output plus the email conversation (the first Message-ID
+ * of the reply chain), so the platform's thread learns it on send.
+ */
+const SendEmailOutputSchema = MessageSendOutputSchema.extend({
+  conversationId: z.string().optional(),
+})
+type SendEmailOutput = MessageSendOutput & { conversationId?: string }
 
 /**
  * Fetch attachment content from a URL.
@@ -26,17 +42,19 @@ async function fetchAttachmentContent(url: string): Promise<Buffer> {
  * Uses the standardized MessageSendInput/Output schemas for strict tool registry typing.
  *
  * Field mapping:
- * - message.title -> email subject
+ * - envelope.subject, else message.title -> email subject
+ * - envelope.to / cc / bcc -> recipients (To defaults to the conversation's recipient)
+ * - envelope.messageId / inReplyTo / references -> threading headers
  * - message.content -> plain text body
  * - message.contentRaw -> HTML body (if present)
  */
-export const sendEmailRegistry: ToolDefinition<MessageSendInput, MessageSendOutput> = {
+export const sendEmailRegistry: ToolDefinition<MessageSendInput, SendEmailOutput> = {
   name: 'send_email',
   label: 'Send Email',
   ui: { title: 'Sent email', activeTitle: 'Sending email' },
   description: 'Send an email message',
-  inputSchema: MessageSendInputSchema,
-  outputSchema: MessageSendOutputSchema,
+  inputSchema: SendEmailInputSchema,
+  outputSchema: SendEmailOutputSchema,
   handler: async (input, context) => {
     // This is a runtime-only tool (message sending)
     if (!isRuntimeContext(context)) {
@@ -101,10 +119,22 @@ export const sendEmailRegistry: ToolDefinition<MessageSendInput, MessageSendOutp
       context.log('[send_email] Fetched all attachments successfully')
     }
 
+    const parsedEnvelope = SendEnvelopeSchema.safeParse(
+      (input as MessageSendInput & { envelope?: unknown }).envelope,
+    )
+    const envelope = resolveEnvelopeSend({
+      envelope: parsedEnvelope.success ? parsedEnvelope.data : null,
+      recipient: toEmail,
+      title: input.message.title,
+    })
+
     const emailParams = {
       from: fromEmail,
-      to: toEmail,
-      subject: input.message.title ?? 'No Subject',
+      to: envelope.to,
+      cc: envelope.cc,
+      bcc: envelope.bcc,
+      headers: envelope.headers,
+      subject: envelope.subject,
       text: input.message.content,
       html: input.message.contentRaw,
       attachments: emailAttachments,
@@ -113,6 +143,8 @@ export const sendEmailRegistry: ToolDefinition<MessageSendInput, MessageSendOutp
     context.log('[send_email] Sending email with params:', {
       from: emailParams.from,
       to: emailParams.to,
+      ccCount: emailParams.cc.length,
+      bccCount: emailParams.bcc.length,
       subject: emailParams.subject,
       textLength: emailParams.text?.length ?? 0,
       htmlLength: emailParams.html?.length ?? 0,
@@ -127,10 +159,18 @@ export const sendEmailRegistry: ToolDefinition<MessageSendInput, MessageSendOutp
         provider: result.provider,
       })
 
+      const sentEnvelope = parsedEnvelope.success ? parsedEnvelope.data : null
+      const conversationId = conversationIdFor({
+        references: sentEnvelope?.references,
+        inReplyTo: sentEnvelope?.inReplyTo,
+        messageId: sentEnvelope?.messageId ?? result.messageId,
+      })
+
       return createSuccessResponse(
         {
           status: 'sent',
           remoteId: result.messageId,
+          ...(conversationId ? { conversationId } : {}),
         },
         { billing: { credits: 1 } },
       )

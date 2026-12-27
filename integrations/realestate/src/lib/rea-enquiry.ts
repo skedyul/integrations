@@ -6,6 +6,7 @@ import type {
   ReaEnquiryEventPayload,
   ReaSplitEnquiryEntities,
 } from '../events/types'
+import { parseReaEventPayload } from '../events/schemas'
 
 function readString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -197,4 +198,26 @@ export function enquiryCreatedCorrelationId(
     listing,
     receivedAt,
   ].join(':')
+}
+
+/**
+ * The `enquiry.created` event for one enquiry, checked against its schema.
+ * Used for a webhook and for a recovered enquiry, so both save the same way.
+ *
+ * @throws when the payload does not match the event schema
+ */
+export function prepareEnquiryCreatedEvent(params: {
+  webhookEvent: NormalizedReaWebhookEvent
+  agency: ReaAgencyContext
+  enquiry: ReaEnquiryRecord
+}): { payload: ReaEnquiryEventPayload; correlationId: string } {
+  const payload = parseReaEventPayload(
+    'enquiry.created',
+    buildEnquiryCreatedPayload(params),
+  )
+  return {
+    payload,
+    correlationId:
+      enquiryCreatedCorrelationId(payload.enquiry) ?? params.webhookEvent.eventId,
+  }
 }

@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       skedyul:
-        specifier: 1.8.0
-        version: 1.8.0
+        specifier: 1.8.5
+        version: 1.8.5
     devDependencies:
       '@types/node':
         specifier: ^20.0.0
@@ -1110,8 +1110,8 @@ packages:
     resolution: {integrity: sha512-6x6dK6zJdpTzF4sQeNYxwtvBzf6Eg4GtlesS94HOvTudUeyK2WXAaIfmDgsyslYrRBeFIlsi54AYsFGUuhmvrQ==}
     engines: {node: '>= 0.4'}
 
-  skedyul@1.8.0:
-    resolution: {integrity: sha512-BtaNJoWfVGU3AarIsYqdmqW0HFQmXEFGFPjAF2mxu5jGqF8/wSHQnomxJvMk1aGUJX/gdFs/HsUkUv9WflUGEQ==}
+  skedyul@1.8.5:
+    resolution: {integrity: sha512-KhIhz3rXAIczrJR1HaeW84Ja8/gzySTn8dmMJg+3G7wPIeHbeprr9AZ8WpFOxH/q24bmo54fLAuRsFB6Npl3MQ==}
     hasBin: true
 
   source-map@0.7.6:
@@ -2126,7 +2126,7 @@ snapshots:
       side-channel-map: 1.0.1
       side-channel-weakmap: 1.0.2
 
-  skedyul@1.8.0:
+  skedyul@1.8.5:
     dependencies:
       '@modelcontextprotocol/sdk': 1.32.2(zod@4.6.7)
       esbuild: 0.27.7

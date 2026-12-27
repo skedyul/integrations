@@ -7,10 +7,13 @@ import {
   createNotFoundError,
   createMetaError,
 } from '../lib/response'
+import { instanceIdForChannel, syncMetaChannelSetup } from '../lib/channel_setup'
 
 const RemoveFacebookPageInputSchema = z.object({
   facebook_page_id: z.string().optional(),
   instance_id: z.string().optional(),
+  /** The channel, when run from its tab in Settings → Communication. */
+  communicationChannelId: z.string().optional(),
 })
 
 const RemoveFacebookPageOutputSchema = z.object({
@@ -37,10 +40,12 @@ export const removeFacebookPageRegistry: ToolDefinition<
       return createValidationError('This tool can only be called in a runtime context')
     }
 
+    const fromCommunication = !!input.communicationChannelId
     const instanceId =
       input.facebook_page_id ||
       input.instance_id ||
-      context.request.params?.facebook_page_id
+      context.request.params?.facebook_page_id ||
+      (await instanceIdForChannel('facebook_page', 'page_id', input, context))
 
     if (!instanceId) {
       return createValidationError(
@@ -77,12 +82,14 @@ export const removeFacebookPageRegistry: ToolDefinition<
       )
     }
 
+    await syncMetaChannelSetup(context.env)
+
     return createSuccessResponse(
       {
         status: 'success',
         message: `Successfully removed Facebook Page ${record.name ?? record.page_id}`,
       },
-      { effect: { redirect: '/facebook-pages' } },
+      fromCommunication ? undefined : { effect: { redirect: '/facebook-pages' } },
     )
   },
 }

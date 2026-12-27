@@ -23,7 +23,9 @@ export type EmailAttachment = {
 export type SendEmailParams = {
   from: string
   fromName?: string
-  to: string
+  to: string | string[]
+  cc?: string[]
+  bcc?: string[]
   subject: string
   text?: string
   html?: string

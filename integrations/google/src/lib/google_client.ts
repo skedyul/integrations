@@ -3,6 +3,7 @@ import type { OAuth2Client } from 'google-auth-library'
 import { AppAuthInvalidError, TokenRefreshRequiredError } from 'skedyul'
 import type { GoogleInstallEnv } from './google_install_env'
 import { getDefaultOAuthScopes } from '../services/scopes'
+import type { GoogleService } from '../services/types'
 
 export const GOOGLE_ACCESS_TOKEN_KEY = 'GOOGLE_ACCESS_TOKEN'
 
@@ -12,6 +13,8 @@ export interface GoogleTokenSet {
   accessToken: string
   refreshToken: string
   expiryDate: number | null
+  /** Scopes the user granted, when Google reports them. */
+  scopes?: string[] | null
 }
 
 export interface GoogleOAuthConfig {
@@ -79,6 +82,7 @@ export async function exchangeCodeForTokens(
       accessToken: tokens.access_token,
       refreshToken: tokens.refresh_token,
       expiryDate: tokens.expiry_date ?? null,
+      scopes: tokens.scope ? tokens.scope.split(/\s+/).filter(Boolean) : null,
     }
   } catch (error) {
     if (error instanceof AppAuthInvalidError) throw error
@@ -247,7 +251,11 @@ export function mapGoogleAuthError(error: unknown): Error {
   return error instanceof Error ? error : new Error(message)
 }
 
-export function tokenSetToInstallEnv(tokens: GoogleTokenSet, email: string) {
+export function tokenSetToInstallEnv(
+  tokens: GoogleTokenSet,
+  email: string,
+  services: GoogleService[] = ['calendar'],
+) {
   return {
     GOOGLE_REFRESH_TOKEN: tokens.refreshToken,
     GOOGLE_ACCESS_TOKEN: tokens.accessToken,
@@ -256,6 +264,6 @@ export function tokenSetToInstallEnv(tokens: GoogleTokenSet, email: string) {
       : '',
     GOOGLE_ACCOUNT_EMAIL: email,
     GOOGLE_CONNECTION_STATUS: 'connected' as const,
-    GOOGLE_ENABLED_SERVICES: JSON.stringify(['calendar']),
+    GOOGLE_ENABLED_SERVICES: JSON.stringify(services),
   }
 }

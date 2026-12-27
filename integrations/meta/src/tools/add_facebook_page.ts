@@ -10,9 +10,12 @@ import {
   createAuthError,
   createMetaError,
 } from '../lib/response'
+import { syncMetaChannelSetup } from '../lib/channel_setup'
 
 const AddFacebookPageInputSchema = z.object({
-  page_id: z.string().describe('Meta Graph API Page ID'),
+  page_id: z.string().optional().describe('Meta Graph API Page ID'),
+  /** The asset id, as Settings → Communication passes it. */
+  id: z.string().optional().describe('Same as the id above; the Communication page passes it as `id`'),
   name: z.string().optional().describe('Friendly name for the page channel'),
 })
 
@@ -45,7 +48,13 @@ export const addFacebookPageRegistry: ToolDefinition<
       return createValidationError('This tool can only be called in a runtime context')
     }
 
-    const { page_id, name } = input
+    const page_id = input.page_id || input.id
+    const { name } = input
+    // Run from Settings → Communication: stay there instead of redirecting.
+    const fromCommunication = !input.page_id && !!input.id
+    if (!page_id) {
+      return createValidationError('Missing required field: page_id')
+    }
     const { env } = context
     const META_APP_ID = env.META_APP_ID || process.env.META_APP_ID
     const META_APP_SECRET = env.META_APP_SECRET || process.env.META_APP_SECRET
@@ -142,6 +151,8 @@ export const addFacebookPageRegistry: ToolDefinition<
       }
     }
 
+    await syncMetaChannelSetup(env)
+
     return createSuccessResponse(
       {
         status: 'success',
@@ -150,9 +161,7 @@ export const addFacebookPageRegistry: ToolDefinition<
       },
       {
         billing: { credits: 1 },
-        effect: {
-          redirect: `/facebook-pages/${pageInstance.id}/overview`,
-        },
+        ...(fromCommunication ? {} : { effect: { redirect: `/facebook-pages/${pageInstance.id}/overview` } }),
       },
     )
   },

@@ -17,6 +17,19 @@ interface CachedToken {
 
 let cachedToken: CachedToken | null = null
 
+const MAX_ENQUIRY_PAGES = 20
+
+/** An REA API request that REA answered with an error status. */
+export class ReaRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message)
+    this.name = 'ReaRequestError'
+  }
+}
+
 export class ReaClient {
   private readonly clientId: string
   private readonly clientSecret: string
@@ -90,7 +103,10 @@ export class ReaClient {
 
     if (!response.ok) {
       const body = await response.text()
-      throw new Error(`REA GET ${url} failed (${response.status}): ${body.slice(0, 300)}`)
+      throw new ReaRequestError(
+        `REA GET ${url} failed (${response.status}): ${body.slice(0, 300)}`,
+        response.status,
+      )
     }
 
     return (await response.json()) as T
@@ -289,21 +305,49 @@ export class ReaClient {
     return this.getJson<ReaEnquiryRecord>(resourceUrl)
   }
 
+  async fetchEnquiryById(enquiryId: string): Promise<ReaEnquiryRecord> {
+    return this.fetchEnquiry(
+      `${this.baseUrl}/lead/v1/enquiries/${encodeURIComponent(enquiryId)}`,
+    )
+  }
+
+  /**
+   * Enquiries REA holds since a time. `complete` is false when REA said there
+   * are more than were read, so a caller never reports a partial list as all.
+   */
   async listEnquiries(options: {
     since: string
     agencyId?: string
-  }): Promise<ReaEnquiryRecord[]> {
-    const params = new URLSearchParams({ since: options.since })
-    if (options.agencyId) {
-      params.set('agency_id', options.agencyId)
+  }): Promise<{ enquiries: ReaEnquiryRecord[]; complete: boolean }> {
+    const byId = new Map<string, ReaEnquiryRecord>()
+    let nextPage: string | null = null
+
+    for (let page = 0; page < MAX_ENQUIRY_PAGES; page += 1) {
+      const params = new URLSearchParams({ since: options.since })
+      if (options.agencyId) params.set('agency_id', options.agencyId)
+      if (nextPage) params.set('nextPage', nextPage)
+
+      const data: {
+        _embedded?: { enquiry?: ReaEnquiryRecord[] }
+        enquiries?: ReaEnquiryRecord[]
+        _links?: { next?: { cursor?: string | null; href?: string | null } | null }
+      } = await this.getJson(`${this.baseUrl}/lead/v1/enquiries?${params.toString()}`)
+
+      const before = byId.size
+      for (const enquiry of data._embedded?.enquiry ?? data.enquiries ?? []) {
+        byId.set(enquiry.id, enquiry)
+      }
+
+      const next = data._links?.next
+      if (!next?.cursor && !next?.href) {
+        return { enquiries: [...byId.values()], complete: true }
+      }
+      // A next page we cannot ask for, or one that repeats what we have.
+      if (!next.cursor || byId.size === before) break
+      nextPage = next.cursor
     }
 
-    const data = await this.getJson<{
-      _embedded?: { enquiry?: ReaEnquiryRecord[] }
-      enquiries?: ReaEnquiryRecord[]
-    }>(`${this.baseUrl}/lead/v1/enquiries?${params.toString()}`)
-
-    return data._embedded?.enquiry ?? data.enquiries ?? []
+    return { enquiries: [...byId.values()], complete: false }
   }
 }
 

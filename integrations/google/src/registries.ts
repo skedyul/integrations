@@ -18,7 +18,15 @@ import { calendarEventUpdateRegistry } from './tools/calendar_event_update'
 import { calendarEventDeleteRegistry } from './tools/calendar_event_delete'
 import { calendarSyncRegistry } from './tools/calendar_sync'
 import { calendarWindowPullRegistry } from './tools/calendar_window_pull'
+import { sendGmailRegistry } from './tools/send_gmail'
+import {
+  connectGmailRegistry,
+  disconnectGmailRegistry,
+  gmailSyncRegistry,
+  syncGmailSetupRegistry,
+} from './tools/gmail_mailbox'
 import { calendarPushRegistry } from './webhooks/calendar_push'
+import { gmailPushRegistry } from './webhooks/gmail_push'
 
 export const toolRegistry: ToolRegistry = {
   fetch_google_connection: fetchGoogleConnectionRegistry,
@@ -34,10 +42,16 @@ export const toolRegistry: ToolRegistry = {
   calendar_event_delete: calendarEventDeleteRegistry,
   calendar_sync: calendarSyncRegistry,
   calendar_window_pull: calendarWindowPullRegistry,
+  send_gmail: sendGmailRegistry,
+  connect_gmail: connectGmailRegistry,
+  disconnect_gmail: disconnectGmailRegistry,
+  gmail_sync: gmailSyncRegistry,
+  sync_gmail_setup: syncGmailSetupRegistry,
 }
 
 export const webhookRegistry: WebhookRegistry = {
   calendar_push: calendarPushRegistry,
+  gmail_push: gmailPushRegistry,
 }
 
 export { batchOperationRegistry }

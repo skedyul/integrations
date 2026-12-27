@@ -7,11 +7,14 @@ import {
   createNotFoundError,
   createMetaError,
 } from '../lib/response'
+import { instanceIdForChannel, syncMetaChannelSetup } from '../lib/channel_setup'
 
 const RemoveWhatsAppNumberInputSchema = z.object({
   whatsapp_phone_number_id: z.string().optional(),
   instance_id: z.string().optional(),
   whatsapp_id: z.string().optional(),
+  /** The channel, when run from its tab in Settings → Communication. */
+  communicationChannelId: z.string().optional(),
 })
 
 const RemoveWhatsAppNumberOutputSchema = z.object({
@@ -41,11 +44,13 @@ export const removeWhatsAppNumberRegistry: ToolDefinition<
       return createValidationError('This tool can only be called in a runtime context')
     }
 
+    const fromCommunication = !!input.communicationChannelId
     const instanceId =
       input.whatsapp_phone_number_id ||
       input.instance_id ||
       input.whatsapp_id ||
-      context.request.params?.whatsapp_id
+      context.request.params?.whatsapp_id ||
+      (await instanceIdForChannel('whatsapp_phone_number', 'phone', input, context))
 
     if (!instanceId) {
       return createValidationError(
@@ -82,12 +87,14 @@ export const removeWhatsAppNumberRegistry: ToolDefinition<
       )
     }
 
+    await syncMetaChannelSetup(context.env)
+
     return createSuccessResponse(
       {
         status: 'success',
         message: `Successfully removed WhatsApp number ${record.phone}`,
       },
-      { effect: { redirect: '/whatsapp-numbers' } },
+      fromCommunication ? undefined : { effect: { redirect: '/whatsapp-numbers' } },
     )
   },
 }

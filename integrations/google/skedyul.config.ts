@@ -21,7 +21,7 @@ export default defineConfig({
   handle: 'google',
   name: 'Google',
   version: pkg.version,
-  description: 'Google Calendar integration with OAuth, sync, events, and calendar tools',
+  description: 'Google Calendar and Gmail: calendar sync, events and tools, and Gmail as an email channel in Threads',
   computeLayer: 'serverless',
   build: {
     external: ['googleapis'],

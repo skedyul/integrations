@@ -7,10 +7,13 @@ import {
   createNotFoundError,
   createMetaError,
 } from '../lib/response'
+import { instanceIdForChannel, syncMetaChannelSetup } from '../lib/channel_setup'
 
 const RemoveInstagramAccountInputSchema = z.object({
   instagram_account_id: z.string().optional(),
   instance_id: z.string().optional(),
+  /** The channel, when run from its tab in Settings → Communication. */
+  communicationChannelId: z.string().optional(),
 })
 
 const RemoveInstagramAccountOutputSchema = z.object({
@@ -40,10 +43,12 @@ export const removeInstagramAccountRegistry: ToolDefinition<
       return createValidationError('This tool can only be called in a runtime context')
     }
 
+    const fromCommunication = !!input.communicationChannelId
     const instanceId =
       input.instagram_account_id ||
       input.instance_id ||
-      context.request.params?.instagram_account_id
+      context.request.params?.instagram_account_id ||
+      (await instanceIdForChannel('instagram_account', 'instagram_account_id', input, context))
 
     if (!instanceId) {
       return createValidationError(
@@ -85,12 +90,14 @@ export const removeInstagramAccountRegistry: ToolDefinition<
       )
     }
 
+    await syncMetaChannelSetup(context.env)
+
     return createSuccessResponse(
       {
         status: 'success',
         message: `Successfully removed Instagram @${record.username ?? record.instagram_account_id}`,
       },
-      { effect: { redirect: '/instagram-accounts' } },
+      fromCommunication ? undefined : { effect: { redirect: '/instagram-accounts' } },
     )
   },
 }
