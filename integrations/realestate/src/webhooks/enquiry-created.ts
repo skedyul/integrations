@@ -2,9 +2,8 @@ import type { WebhookDefinition, WebhookHandler, WebhookResponse } from 'skedyul
 import { isRuntimeWebhookContext } from 'skedyul'
 import { ReaClient } from '../lib/rea-client'
 import {
-  buildEnquiryCreatedPayload,
-  enquiryCreatedCorrelationId,
   normalizeReaWebhookEvents,
+  prepareEnquiryCreatedEvent,
 } from '../lib/rea-enquiry'
 import { createReaEvent } from '../lib/create-rea-event'
 import { findActiveAgencyByOwnerId } from '../lib/reconcile-agencies'
@@ -13,7 +12,6 @@ import {
   REA_LEAD_EVENT_TYPE,
   type ReaClientEnv,
 } from '../lib/rea-types'
-import { parseReaEventPayload } from '../events/schemas'
 import { parseJsonBody } from './lib/helpers'
 import { verifyReaWebhookRequest } from './lib/verify-request'
 
@@ -95,18 +93,16 @@ const enquiryCreatedHandler: WebhookHandler = async (
       }
     }
 
-    const payload = buildEnquiryCreatedPayload({
-      webhookEvent,
-      agency: {
-        agency_id: agency.agency_id,
-        integration_id: agency.integration_id,
-      },
-      enquiry,
-    })
-
-    let validatedPayload
+    let prepared
     try {
-      validatedPayload = parseReaEventPayload('enquiry.created', payload)
+      prepared = prepareEnquiryCreatedEvent({
+        webhookEvent,
+        agency: {
+          agency_id: agency.agency_id,
+          integration_id: agency.integration_id,
+        },
+        enquiry,
+      })
     } catch (error) {
       console.error(
         `[REA] Invalid payload for enquiry.created (${webhookEvent.eventId}):`,
@@ -123,11 +119,8 @@ const enquiryCreatedHandler: WebhookHandler = async (
     }
 
     try {
-      const correlationId =
-        enquiryCreatedCorrelationId(validatedPayload.enquiry) ??
-        webhookEvent.eventId
-      const result = await createReaEvent('enquiry.created', validatedPayload, {
-        correlationId,
+      const result = await createReaEvent('enquiry.created', prepared.payload, {
+        correlationId: prepared.correlationId,
       })
 
       console.log(
